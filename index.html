@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<title>Attendance Pro</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body{
+    font-family: 'Segoe UI', Arial;
+    background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+    margin:0;
+    height:100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    color:#333;
+}
+
+.container{
+    background:#fff;
+    padding:30px;
+    border-radius:12px;
+    width:420px;
+    text-align:center;
+    box-shadow:0 10px 30px rgba(0,0,0,0.2);
+}
+
+h2{
+    margin-bottom:10px;
+    color:#2c5364;
+}
+
+.drop-zone{
+    border:2px dashed #2c5364;
+    padding:30px;
+    border-radius:10px;
+    margin-top:20px;
+    cursor:pointer;
+    transition:0.3s;
+}
+
+.drop-zone:hover{
+    background:#f1f7fa;
+}
+
+button{
+    margin-top:20px;
+    padding:12px 25px;
+    font-size:16px;
+    border:none;
+    background:#2c5364;
+    color:#fff;
+    border-radius:6px;
+    cursor:pointer;
+    transition:0.3s;
+}
+
+button:hover{
+    background:#1e3c48;
+}
+
+#status{
+    margin-top:15px;
+    font-weight:bold;
+    color:#2c5364;
+}
+
+.progress{
+    width:100%;
+    height:8px;
+    background:#eee;
+    border-radius:5px;
+    margin-top:15px;
+    overflow:hidden;
+}
+
+.progress-bar{
+    height:100%;
+    width:0%;
+    background:#2c5364;
+    transition:width 0.4s;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Attendance Pro</h2>
+    <p>XML → Excel | نظام 19:00</p>
+
+    <div class="drop-zone" onclick="fileInput.click()">
+        اسحب ملف XML هنا أو اضغط للاختيار
+    </div>
+
+    <input type="file" id="fileInput" accept=".xml" hidden>
+
+    <button onclick="processXML()">تحويل إلى Excel</button>
+
+    <div class="progress">
+        <div class="progress-bar" id="bar"></div>
+    </div>
+
+    <div id="status"></div>
+</div>
+
+<script>
+
+let selectedFile = null;
+
+fileInput.onchange = function(){
+    selectedFile = this.files[0];
+    document.getElementById("status").innerText = "تم اختيار الملف: " + selectedFile.name;
+};
+
+function setProgress(p){
+    document.getElementById("bar").style.width = p + "%";
+}
+
+function processXML(){
+
+    if(!selectedFile){
+        alert("اختر ملف XML");
+        return;
+    }
+
+    setProgress(10);
+    document.getElementById("status").innerText = "جاري القراءة...";
+
+    const reader = new FileReader();
+
+    reader.onload = function(e){
+
+        setProgress(30);
+
+        const xmlText = e.target.result;
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+
+        const rows = xmlDoc.getElementsByTagName("ROW");
+
+        let dataMap = {};
+
+        for(let i=0; i<rows.length; i++){
+
+            const code = rows[i].getAttribute("STUFFCODE") || "";
+            const name = rows[i].getAttribute("STUFFNAME") || "";
+            const cardtime = rows[i].getAttribute("CARDTIME");
+            if(!cardtime) continue;
+
+            let dt = new Date(cardtime);
+            let workDate = new Date(dt);
+
+            // نظام 19:00
+            if(dt.getHours() >= 19){
+                workDate.setDate(workDate.getDate() + 1);
+            }
+
+            const dateStr =
+                workDate.getDate().toString().padStart(2,'0') + "/" +
+                (workDate.getMonth()+1).toString().padStart(2,'0') + "/" +
+                workDate.getFullYear();
+
+            const key = code + "_" + dateStr;
+
+            if(!dataMap[key]){
+                dataMap[key] = {
+                    code,
+                    name,
+                    date: dateStr,
+                    times:[]
+                };
+            }
+
+            dataMap[key].times.push(dt);
+        }
+
+        setProgress(60);
+
+        let excelData = [];
+        excelData.push(["Code","Name","Date","Entry","Exit","Hours"]);
+
+        let count = 0;
+
+        for(let key in dataMap){
+
+            let row = dataMap[key];
+            if(row.times.length < 2) continue;
+
+            row.times.sort((a,b)=>a-b);
+
+            let entry = row.times[0];
+            let exit = row.times[row.times.length-1];
+
+            let hours = (exit - entry)/(1000*60*60);
+
+            function t(d){
+                return d.getHours().toString().padStart(2,'0') + ":" +
+                       d.getMinutes().toString().padStart(2,'0');
+            }
+
+            excelData.push([
+                row.code,
+                row.name,
+                row.date,
+                t(entry),
+                t(exit),
+                hours.toFixed(2)
+            ]);
+
+            count++;
+        }
+
+        setProgress(85);
+
+        const ws = XLSX.utils.aoa_to_sheet(excelData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Attendance");
+
+        XLSX.writeFile(wb, "Attendance_Pro.xlsx");
+
+        setProgress(100);
+        document.getElementById("status").innerText =
+            "تم إنشاء الملف بنجاح | عدد السجلات: " + count;
+    };
+
+    reader.readAsText(selectedFile);
+}
+
+</script>
+
+</body>
+</html>
